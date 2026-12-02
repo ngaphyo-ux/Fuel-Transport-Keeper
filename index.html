@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d414e">
+<title>PW9 Fuel Transaction Record Keeper</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--t:#0d414e;--g:#e3a91b;--bg:#f2f5f6;--ln:#dde3e5;--red:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;padding-bottom:78px;font:15px system-ui,Arial,sans-serif;background:var(--bg);color:#1a2326}
+header{background:var(--t);color:#fff;padding:10px 12px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;border-bottom:3px solid var(--g)}
+header img{width:38px;height:38px;border-radius:8px}
+.wrap{padding:10px;max-width:1100px;margin:auto}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.card{background:#fff;border:1px solid var(--ln);border-radius:8px;padding:8px 10px;font-size:12px;color:#556}
+.card b{display:block;font-size:17px;color:#1a2326;margin-top:2px}
+.bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.bar label,.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#445}
+input,select,button{font:inherit;padding:9px;border:1px solid #b9c3c6;border-radius:6px;background:#fff;width:100%}
+button{background:var(--t);color:#fff;border:0;cursor:pointer;width:auto}
+button.s{background:#e3eaec;color:var(--t)}button.r{background:var(--red)}
+.chk{flex-direction:row!important;align-items:center;gap:8px!important}.chk input{width:20px;height:20px}
+.tabs{display:flex;gap:6px;margin-bottom:8px}.tabs button{flex:1;background:#e3eaec;color:var(--t)}.tabs button.on{background:var(--t);color:#fff}
+.tbl{overflow-x:auto;background:#fff;border:1px solid var(--ln);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:8px;border-bottom:1px solid var(--ln);text-align:left;white-space:nowrap}th{background:#eef3f4}
+td.n,th.n{text-align:right}tr.k{cursor:pointer}tr.k:active{background:#eef6f2}
+.owe{color:var(--red);font-weight:700}.ok{color:#17703f;font-weight:700}
+.empty{padding:22px;text-align:center;color:#778}
+.fab{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--ln);padding:8px;display:flex;gap:8px}.fab button{flex:1;padding:12px 6px}
+#m{display:none;position:fixed;inset:0;background:#000a;overflow:auto;padding:10px;z-index:9;justify-content:center;align-items:flex-start}
+#m.show{display:flex}.box{background:#fff;border-radius:10px;padding:14px;width:100%;max-width:480px}
+.box h3{margin:0 0 10px;color:var(--t)}.f{margin-bottom:9px}
+.auto{background:#eef3f4;padding:9px;border-radius:6px;font-weight:700;color:#1a2326}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--ln);font-size:14px}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt="">PW9 Fuel Transaction Record Keeper</header>
+<div class="wrap">
+ <div class="cards">
+  <div class="card">Total liters<b id="sL"></b></div><div class="card">Total cost (MMK)<b id="sC"></b></div>
+  <div class="card">Total received (MMK)<b id="sR"></b></div><div class="card">Balance owed (MMK)<b id="sB" class="owe"></b></div>
+ </div>
+ <div class="bar">
+  <label>Date from<input type="date" id="fF"></label><label>Date to<input type="date" id="fT"></label>
+  <label>Customer<select id="fC"></select></label><label>Supplier<select id="fS"></select></label>
+  <label class="chk"><input type="checkbox" id="fU">Unpaid only</label><button class="s" id="fX">Clear filters</button>
+ </div>
+ <div class="tabs"><button id="tt" class="on">Transactions</button><button id="tc">By customer</button><button id="ts">By supplier</button></div>
+ <div class="tbl" id="v"></div>
+</div>
+<div class="fab"><button id="bA">+ Transaction</button><button id="bP" class="s">+ Payment</button><button id="bE" class="s">Export</button></div>
+<div id="m"><div class="box" id="mb"></div></div>
+<script>
+const $=s=>document.querySelector(s);
+let D;try{D=JSON.parse(localStorage.getItem('pw9'))}catch(e){}
+D=D||{tx:[],banks:['KBZ','AYA','CB','A Bank'],sups:[]};
+const save=()=>{try{localStorage.setItem('pw9',JSON.stringify(D))}catch(e){alert('Could not save. Storage may be full.')}};
+const n=v=>Number(v)||0,f=v=>n(v).toLocaleString('en-US',{maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tl=t=>n(t.nor)+n(t.add),cost=t=>(n(t.c1)+n(t.c2))*tl(t),rec=t=>t.pay.reduce((s,p)=>s+n(p.amt),0),bal=t=>cost(t)-rec(t);
+const dm=d=>d?d.split('-').reverse().join('-'):'',today=()=>new Date().toISOString().slice(0,10);
+let tab='t';
+const opts=(a,cur,all)=>(all?`<option value="">${all}</option>`:'')+a.map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+function close(){$('#m').classList.remove('show')}
+function modal(h){$('#mb').innerHTML=h;$('#m').classList.add('show');$('#m').scrollTop=0}
+$('#m').onclick=e=>{if(e.target.id==='m')close()};
+function wireNew(el,list,label){el.onchange=()=>{if(el.value!=='__new')return;const v=(prompt(label)||'').trim();if(!v){el.selectedIndex=0;return}
+ if(!list.includes(v)){list.push(v);save()}let o=[...el.options].find(o=>o.value===v);if(!o){o=new Option(v,v);el.add(o,el.options.length-1)}el.value=v}}
+function filt(){const a=$('#fF').value,b=$('#fT').value,c=$('#fC').value,s=$('#fS').value,u=$('#fU').checked;
+ return D.tx.filter(t=>(!a||t.date>=a)&&(!b||t.date<=b)&&(!c||t.cust===c)&&(!s||t.sup===s)&&(!u||bal(t)>0)).sort((x,y)=>y.date.localeCompare(x.date))}
+function fill(){const c=$('#fC').value,s=$('#fS').value;
+ $('#fC').innerHTML=opts([...new Set(D.tx.map(t=>t.cust))].sort(),c,'All customers');
+ $('#fS').innerHTML=opts([...new Set([...D.sups,...D.tx.map(t=>t.sup).filter(Boolean)])].sort(),s,'All suppliers')}
+function group(rows,key){const g={};rows.forEach(t=>{const k=t[key]||'(none)';const r=g[k]=g[k]||{k,nor:0,add:0,cost:0,rec:0};r.nor+=n(t.nor);r.add+=n(t.add);r.cost+=cost(t);r.rec+=rec(t)});return Object.values(g).sort((a,b)=>a.k.localeCompare(b.k))}
+function render(){fill();const R=filt();
+ $('#sL').textContent=f(R.reduce((s,t)=>s+tl(t),0));$('#sC').textContent=f(R.reduce((s,t)=>s+cost(t),0));
+ $('#sR').textContent=f(R.reduce((s,t)=>s+rec(t),0));$('#sB').textContent=f(R.reduce((s,t)=>s+bal(t),0));
+ ['t','c','s'].forEach(x=>$('#t'+x).classList.toggle('on',tab===x));
+ if(!R.length){$('#v').innerHTML='<div class="empty">No transactions yet. Tap + Transaction to add one.</div>';return}
+ if(tab==='t'){$('#v').innerHTML='<table><tr><th>Date<th>Customer<th>Supplier<th>Car No.<th>Destination<th>Ref No.<th class=n>Total L<th class=n>Final cost<th class=n>Received<th class=n>Balance</tr>'+
+  R.map(t=>`<tr class=k onclick="detail('${t.id}')"><td>${dm(t.date)}<td>${esc(t.cust)}<td>${esc(t.sup)}<td>${esc(t.car)}<td>${esc(t.dest)}<td>${esc(t.ref)}<td class=n>${f(tl(t))}<td class=n>${f(cost(t))}<td class=n>${f(rec(t))}<td class="n ${bal(t)>0?'owe':'ok'}">${f(bal(t))}</tr>`).join('')+'</table>'}
+ else{const key=tab==='c'?'cust':'sup';$('#v').innerHTML=`<table><tr><th>${tab==='c'?'Customer':'Supplier'}<th class=n>Normal L<th class=n>Additional L<th class=n>Total L<th class=n>Total cost<th class=n>Received<th class=n>Balance</tr>`+
+  group(R,key).map(r=>`<tr class=k onclick="pick('${key}',this.dataset.k)" data-k="${esc(r.k)}"><td>${esc(r.k)}<td class=n>${f(r.nor)}<td class=n>${f(r.add)}<td class=n>${f(r.nor+r.add)}<td class=n>${f(r.cost)}<td class=n>${f(r.rec)}<td class="n ${r.cost-r.rec>0?'owe':'ok'}">${f(r.cost-r.rec)}</tr>`).join('')+'</table>'}}
+function pick(key,k){$(key==='cust'?'#fC':'#fS').value=k;tab='t';render()}
+['#fF','#fT','#fC','#fS','#fU'].forEach(s=>$(s).onchange=render);
+$('#fX').onclick=()=>{['#fF','#fT','#fC','#fS'].forEach(s=>$(s).value='');$('#fU').checked=false;render()};
+$('#tt').onclick=()=>{tab='t';render()};$('#tc').onclick=()=>{tab='c';render()};$('#ts').onclick=()=>{tab='s';render()};
+
+function formTx(id){const t=D.tx.find(x=>x.id===id)||{date:today(),nor:'',add:'',c1:'',c2:''};
+ modal(`<h3>${id?'Edit':'Add'} transaction</h3>
+ <div class=f>Date<input type=date id=a_d value="${t.date}"></div>
+ <div class=f>Customer name<input id=a_c list=cl value="${esc(t.cust)}"><datalist id=cl>${[...new Set(D.tx.map(x=>x.cust))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
+ <div class=f>Supplier<select id=a_s><option value="">- select -</option>${opts(D.sups,t.sup)}<option value="__new">+ Add new supplier</option></select></div>
+ <div class=f>Transport car number<input id=a_k value="${esc(t.car)}"></div>
+ <div class=f>Destination<input id=a_t value="${esc(t.dest)}"></div>
+ <div class=f>Reference number<input id=a_r value="${esc(t.ref)}"></div>
+ <div class=f>Normal liters<input type=number step=any inputmode=decimal id=a_n value="${t.nor}"></div>
+ <div class=f>Additional liters<input type=number step=any inputmode=decimal id=a_a value="${t.add}"></div>
+ <div class=f>Cost 1 (per liter)<input type=number step=any inputmode=decimal id=a_1 value="${t.c1}"></div>
+ <div class=f>Cost 2 (per liter)<input type=number step=any inputmode=decimal id=a_2 value="${t.c2}"></div>
+ <div class=f>Total liters<div class=auto id=a_tl></div></div><div class=f>Final cost (MMK)<div class=auto id=a_fc></div></div>
+ <div class=btns><button id=a_ok>Save</button><button class=s onclick="close()">Cancel</button></div>`);
+ wireNew($('#a_s'),D.sups,'New supplier name:');
+ const calc=()=>{const x={nor:$('#a_n').value,add:$('#a_a').value,c1:$('#a_1').value,c2:$('#a_2').value};$('#a_tl').textContent=f(tl(x));$('#a_fc').textContent=f(cost(x))};
+ ['#a_n','#a_a','#a_1','#a_2'].forEach(s=>$(s).oninput=calc);calc();
+ $('#a_ok').onclick=()=>{const c=$('#a_c').value.trim();if(!c||!$('#a_d').value){alert('Please enter the date and customer name.');return}
+  const o={id:id||String(Date.now()),date:$('#a_d').value,cust:c,sup:$('#a_s').value,car:$('#a_k').value.trim(),dest:$('#a_t').value.trim(),ref:$('#a_r').value.trim(),nor:$('#a_n').value,add:$('#a_a').value,c1:$('#a_1').value,c2:$('#a_2').value,pay:t.pay||[]};
+  if(id)D.tx[D.tx.findIndex(x=>x.id===id)]=o;else D.tx.push(o);save();close();render()}}
+function detail(id){const t=D.tx.find(x=>x.id===id);const kv=(a,b)=>`<div class=kv><span>${a}</span><b>${b}</b></div>`;
+ modal(`<h3>${esc(t.cust)}</h3>${kv('Date',dm(t.date))}${kv('Supplier',esc(t.sup))}${kv('Car no.',esc(t.car))}${kv('Destination',esc(t.dest))}${kv('Reference',esc(t.ref))}
+ ${kv('Normal / Additional L',f(t.nor)+' / '+f(t.add))}${kv('Total liters',f(tl(t)))}${kv('Cost 1 + Cost 2',f(t.c1)+' + '+f(t.c2))}${kv('Final cost',f(cost(t)))}${kv('Received',f(rec(t)))}
+ <div class=kv><span>Balance</span><b class="${bal(t)>0?'owe':'ok'}">${f(bal(t))}</b></div>
+ <h3 style="margin-top:14px">Payments</h3>${t.pay.length?t.pay.map((p,i)=>`<div class=kv><span>${dm(p.date)} · ${esc(p.bank)}</span><span>${f(p.amt)} <a href="#" onclick="delPay('${id}',${i});return false" style="color:var(--red)">remove</a></span></div>`).join(''):'<div class=empty>No payments yet.</div>'}
+ <div class=btns><button onclick="formPay('${id}')">+ Payment</button><button class=s onclick="formTx('${id}')">Edit</button><button class=r onclick="delTx('${id}')">Delete</button><button class=s onclick="close()">Close</button></div>`)}
+function delPay(id,i){if(!confirm('Remove this payment?'))return;D.tx.find(x=>x.id===id).pay.splice(i,1);save();render();detail(id)}
+function delTx(id){if(!confirm('Delete this whole transaction and its payments?'))return;D.tx=D.tx.filter(x=>x.id!==id);save();close();render()}
+function formPay(id){const L=D.tx.filter(t=>bal(t)>0||t.id===id).sort((a,b)=>b.date.localeCompare(a.date));
+ if(!L.length){alert('No transactions with a balance owed.');return}
+ modal(`<h3>Record payment</h3><div class=f>Transaction<select id=p_t>${L.map(t=>`<option value="${t.id}" ${t.id===id?'selected':''}>${esc(t.cust)} · ${esc(t.ref||'no ref')} · owes ${f(bal(t))}</option>`).join('')}</select></div>
+ <div class=f>Date<input type=date id=p_d value="${today()}"></div><div class=f>Amount (MMK)<input type=number step=any inputmode=decimal id=p_a></div>
+ <div class=f>Bank<select id=p_b><option value="">- select -</option>${opts(D.banks)}<option value="__new">+ Add new bank</option></select></div>
+ <div class=btns><button id=p_ok>Save payment</button><button class=s onclick="close()">Cancel</button></div>`);
+ wireNew($('#p_b'),D.banks,'New bank name:');
+ $('#p_ok').onclick=()=>{const t=D.tx.find(x=>x.id===$('#p_t').value),a=n($('#p_a').value),b=$('#p_b').value;
+  if(!a||!$('#p_d').value||!b){alert('Please enter the date, amount and bank.');return}
+  if(a>bal(t)&&!confirm('This is more than the balance owed ('+f(bal(t))+'). Save anyway?'))return;
+  t.pay.push({date:$('#p_d').value,amt:a,bank:b});save();close();render()}}
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+const csv=rows=>'\ufeff'+rows.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+function exportM(){modal(`<h3>Export / Backup</h3><p>Files are saved to your device. Make a backup now and then.</p>
+ <div class=btns style="flex-direction:column"><button id=e1>Transactions (CSV, uses current filters)</button><button id=e2 class=s>Payments (CSV)</button><button id=e3 class=s>Full backup (JSON)</button>
+ <label class=f>Restore from backup file<input type=file id=e4 accept=".json,application/json"></label><button class=s onclick="close()">Close</button></div>`);
+ $('#e1').onclick=()=>dl('pw9-transactions.csv',csv([['Date','Customer','Supplier','Car No.','Destination','Ref No.','Normal L','Additional L','Total L','Cost 1','Cost 2','Final Cost','Received','Balance'],...filt().map(t=>[dm(t.date),t.cust,t.sup,t.car,t.dest,t.ref,n(t.nor),n(t.add),tl(t),n(t.c1),n(t.c2),cost(t),rec(t),bal(t)])]),'text/csv');
+ $('#e2').onclick=()=>dl('pw9-payments.csv',csv([['Pay Date','Bank','Amount','Txn Date','Customer','Car No.','Ref No.'],...D.tx.flatMap(t=>t.pay.map(p=>[dm(p.date),p.bank,p.amt,dm(t.date),t.cust,t.car,t.ref]))]),'text/csv');
+ $('#e3').onclick=()=>dl('pw9-backup-'+today()+'.json',JSON.stringify(D),'application/json');
+ $('#e4').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(r.result);if(!Array.isArray(x.tx))throw 0;
+  if(confirm('Replace all current records with this backup?')){D=x;D.banks=D.banks||[];D.sups=D.sups||[];save();close();render()}}catch(_){alert('This is not a valid backup file.')}};r.readAsText(fl)}}
+$('#bA').onclick=()=>formTx();$('#bP').onclick=()=>formPay();$('#bE').onclick=exportM;
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+</body>
+</html>
